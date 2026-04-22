@@ -186,7 +186,9 @@ Two PATs are necessary because `Copilot Requests` permission is only available o
 | Decision | Rationale |
 |----------|-----------|
 | **SVG as intermediate format** | AI excels at markup generation. SVG is a standard text format Copilot handles natively. |
+| **Mermaid as logical source for architecture slides** | For Azure architecture pages, Mermaid can describe nodes, edges, and boundaries before the final slide SVG is composed. |
 | **Native PPTX objects (not images)** | `svg2pptx.py` converts to `add_shape()` / `add_textbox()` / `text_frame`. Fully editable & searchable in PowerPoint. |
+| **Local Azure icon cache** | Azure icons are stored under `assets/icons/azure/` for stable, repeatable runs rather than downloading them every time. |
 | **Separation of AI and conversion** | AI focuses on content (SVG). Conversion is deterministic Python — zero hallucination risk in the conversion step. |
 | **CLI → SDK migration** | Programmatic control: retry, timeout, permission management, structured error handling. |
 
@@ -250,6 +252,9 @@ The web app (`webapp/`) provides prompt input, job tracking, and PPTX browsing/d
 │   │   └── copilot-healthcheck.yml  # Daily E2E healthcheck (SDK → SVG → PPTX) + auto Issue + Copilot fix
 │   ├── skills/                      # 4 domain knowledge skills
 │   └── instructions/                # File-pattern-specific rules
+├── assets/
+│   └── icons/
+│       └── azure/                   # Local cache for Azure architecture icons
 ├── src/
 │   ├── copilot-sdk-runner.mjs       # SDK-based Copilot runner (with retry)
 │   ├── esm-loader.mjs              # Custom ESM resolve hook (vscode-jsonrpc compat)

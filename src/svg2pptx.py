@@ -16,12 +16,15 @@ Requirements:
 """
 
 import argparse
+import base64
+import io
 import math
 import os
 import re
 import sys
 import unicodedata
 from pathlib import Path
+from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 
 from lxml import etree
@@ -431,6 +434,75 @@ def parse_translate(elem) -> tuple[float, float]:
     return 0.0, 0.0
 
 
+def resolve_image_source(href: str | None, base_dir: Path | None = None):
+    """<image> 要素の href を PowerPoint に渡せるローカルソースへ解決する
+
+    方針:
+    - 実行時に外部 URL を取りにいかず、ローカルキャッシュを優先する
+    - data URI は直接デコードして利用する
+    - file:// と相対パスに対応する
+    """
+    if not href:
+        return None
+
+    raw_href = href.strip()
+
+    if raw_href.startswith("data:image/"):
+        if "," not in raw_href:
+            return None
+        meta, payload = raw_href.split(",", 1)
+        if ";base64" not in meta:
+            return None
+        try:
+            return io.BytesIO(base64.b64decode(payload))
+        except Exception:
+            return None
+
+    href = unquote(raw_href)
+    if href.startswith("file:///"):
+        href = href.replace("file:///", "", 1)
+    elif href.startswith("file://"):
+        href = href.replace("file://", "", 1)
+
+    # 毎回のネットワークダウンロードは避け、ローカル配置を前提にする
+    if re.match(r"^https?://", href, re.IGNORECASE):
+        return None
+
+    candidate = Path(href)
+    if not candidate.is_absolute() and base_dir is not None:
+        candidate = (base_dir / candidate).resolve()
+
+    if candidate.exists():
+        return str(candidate)
+
+    return None
+
+
+def normalize_picture_source(source, href: str):
+    """画像ソースを python-pptx が扱いやすい形式に正規化する
+
+    PNG/JPEG/GIF はそのまま利用し、SVG は cairosvg が使える場合のみ PNG に変換する。
+    """
+    href_lower = (href or "").lower()
+    is_svg = href_lower.endswith(".svg") or href_lower.startswith("data:image/svg+xml")
+
+    if not is_svg:
+        if hasattr(source, "seek"):
+            source.seek(0)
+        return source
+
+    try:
+        import cairosvg  # optional dependency
+    except Exception as exc:
+        raise ValueError(
+            "SVG アイコンの埋め込みには cairosvg が必要です。PNG を使用するか、cairosvg をインストールしてください。"
+        ) from exc
+
+    svg_bytes = Path(source).read_bytes() if isinstance(source, str) else source.getvalue()
+    png_bytes = cairosvg.svg2png(bytestring=svg_bytes)
+    return io.BytesIO(png_bytes)
+
+
 def collect_text_content(elem, href: str | None = None):
     """<text> 要素の直接テキストと <tspan> / <a> 子要素のテキストを収集"""
     texts = []
@@ -826,6 +898,40 @@ def add_line(slide, elem, inherited_opacity: float = 1.0, offset_x: float = 0.0,
     return connector
 
 
+def add_image(slide, elem, base_dir: Path | None = None, offset_x: float = 0.0, offset_y: float = 0.0):
+    """<image> → Picture
+
+    Azure アイコンや差し込み画像を PowerPoint 上の画像オブジェクトとして配置する。
+    """
+    href = _get_href(elem)
+    if not href:
+        return None
+
+    source = resolve_image_source(href, base_dir)
+    if not source:
+        raise ValueError(f"画像ソースを解決できません: {href}")
+
+    source = normalize_picture_source(source, href)
+    if hasattr(source, "seek"):
+        source.seek(0)
+
+    x = px(float(get_attr(elem, "x", "0")) + offset_x)
+    y = px(float(get_attr(elem, "y", "0")) + offset_y)
+
+    width_attr = get_attr(elem, "width")
+    height_attr = get_attr(elem, "height")
+    width = px(width_attr) if width_attr else None
+    height = px(height_attr) if height_attr else None
+
+    if width is not None and height is not None:
+        return slide.shapes.add_picture(source, x, y, width=width, height=height)
+    if width is not None:
+        return slide.shapes.add_picture(source, x, y, width=width)
+    if height is not None:
+        return slide.shapes.add_picture(source, x, y, height=height)
+    return slide.shapes.add_picture(source, x, y)
+
+
 def add_polygon(slide, elem, inherited_opacity: float = 1.0, gradients: dict | None = None, offset_x: float = 0.0, offset_y: float = 0.0):
     """<polygon> → Freeform shape"""
     points_str = get_attr(elem, "points", "")
@@ -884,7 +990,7 @@ def add_polygon(slide, elem, inherited_opacity: float = 1.0, gradients: dict | N
     return shape
 
 
-def process_group(slide, group_elem, inherited_opacity: float = 1.0, gradients: dict | None = None, offset_x: float = 0.0, offset_y: float = 0.0):
+def process_group(slide, group_elem, inherited_opacity: float = 1.0, gradients: dict | None = None, offset_x: float = 0.0, offset_y: float = 0.0, base_dir: Path | None = None):
     """<g> 内の要素を再帰的に処理（グループの opacity・translate を子要素に継承）"""
     group_opacity = get_effective_opacity(group_elem, inherited_opacity)
     # transform="translate(x, y)" のオフセットを累積
@@ -892,10 +998,10 @@ def process_group(slide, group_elem, inherited_opacity: float = 1.0, gradients: 
     new_offset_x = offset_x + dx
     new_offset_y = offset_y + dy
     for child in group_elem:
-        process_element(slide, child, group_opacity, gradients, new_offset_x, new_offset_y)
+        process_element(slide, child, group_opacity, gradients, new_offset_x, new_offset_y, base_dir)
 
 
-def process_element(slide, elem, inherited_opacity: float = 1.0, gradients: dict | None = None, offset_x: float = 0.0, offset_y: float = 0.0):
+def process_element(slide, elem, inherited_opacity: float = 1.0, gradients: dict | None = None, offset_x: float = 0.0, offset_y: float = 0.0, base_dir: Path | None = None):
     """SVG 要素を対応する PPTX シェイプに変換"""
     tag = elem.tag
     # lxml ではコメント等で tag が callable になる場合がある
@@ -926,6 +1032,13 @@ def process_element(slide, elem, inherited_opacity: float = 1.0, gradients: dict
             print(f"  ⚠ {tag} 要素の変換をスキップ: {e}", file=sys.stderr)
         return
 
+    if tag == "image":
+        try:
+            add_image(slide, elem, base_dir=base_dir, offset_x=offset_x, offset_y=offset_y)
+        except Exception as e:
+            print(f"  ⚠ {tag} 要素の変換をスキップ: {e}", file=sys.stderr)
+        return
+
     # テキストは opacity 未対応（テキスト自体の透過は稀）
     if tag == "text":
         try:
@@ -946,13 +1059,16 @@ def process_element(slide, elem, inherited_opacity: float = 1.0, gradients: dict
                 except Exception as e:
                     print(f"  ⚠ a>text 要素の変換をスキップ: {e}", file=sys.stderr)
             else:
-                process_element(slide, child, inherited_opacity, gradients, offset_x, offset_y)
+                process_element(slide, child, inherited_opacity, gradients, offset_x, offset_y, base_dir)
         return
 
     handler = gradient_handlers.get(tag)
     if handler:
         try:
-            handler(slide, elem, inherited_opacity, gradients, offset_x, offset_y)
+            if tag == "g":
+                handler(slide, elem, inherited_opacity, gradients, offset_x, offset_y, base_dir)
+            else:
+                handler(slide, elem, inherited_opacity, gradients, offset_x, offset_y)
         except Exception as e:
             print(f"  ⚠ {tag} 要素の変換をスキップ: {e}", file=sys.stderr)
 
@@ -963,6 +1079,7 @@ def convert_svg_to_slide(prs: Presentation, svg_path: str):
 
     tree = etree.parse(svg_path)
     root = tree.getroot()
+    base_dir = Path(svg_path).resolve().parent
 
     # 空白レイアウトのスライドを追加
     blank_layout = prs.slide_layouts[6]  # 通常 index 6 が空白
@@ -973,7 +1090,7 @@ def convert_svg_to_slide(prs: Presentation, svg_path: str):
 
     # SVG の子要素を順番に処理
     for elem in root:
-        process_element(slide, elem, gradients=gradients)
+        process_element(slide, elem, gradients=gradients, base_dir=base_dir)
 
     return slide
 

@@ -2,6 +2,10 @@
   "name": "ghcpskills",
   "private": true,
   "type": "module",
+  "scripts": {
+    "copilot:sdk": "node src/copilot-sdk-runner.mjs",
+    "copilot:cli": "node src/copilot-cli-runner.mjs"
+  },
   "dependencies": {
     "@github/copilot-sdk": "latest"
   }

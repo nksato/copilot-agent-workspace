@@ -20,7 +20,9 @@ GitHub Copilot を「調査アシスタント＆ドキュメント作成パー�
 │   └── mcp.json                   # MCP サーバー設定
 ├── assets/
 │   └── icons/
-│       └── azure/                 # Azure 構成図用のローカルアイコンキャッシュ
+│       └── azure/
+│           ├── svg/               # Azure 公式 SVG マスター
+│           └── png/               # PPT 生成用 PNG キャッシュ
 ├── output/                        # ← 成果物の出力先（※後述）
 │   ├── research/                  #   調査結果
 │   ├── documents/                 #   提案書・報告書
@@ -165,7 +167,7 @@ Skills は `.github/skills/` にあるドメイン知識パッケージです。
 1. 目的・対象読者・ページ数を確認
 2. アウトライン（構成案）を先に提示
 3. Azure 構成図が必要な場合は、まず Mermaid を中間表現として作り、論理構成（ノード・接続・境界）を整理する
-4. ローカルの `assets/icons/azure/` から必要な Azure アイコンを選び、スライドごとに SVG (960x540) を生成する
+4. ローカルの `assets/icons/azure/png/` から必要な Azure アイコンを選び、スライドごとに SVG (960x540) を生成する
 5. `python src/svg2pptx.py output/slides/YYYY-MM-DD_HHmmss_スライド名/` で PPTX に変換（自動命名）
 6. PowerPoint で微調整（テキスト編集・色変更・アニメーション追加可能）
 

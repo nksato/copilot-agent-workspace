@@ -97,6 +97,16 @@ cd copilot-agent-workspace
 copilot -p "Research Azure App Service on MS Learn and create a structured PPTX overview for a customer presentation." --allow-all
 ```
 
+### Local Execution — GitHub Copilot CLI with Run Logs
+
+```bash
+cd copilot-agent-workspace
+export COPILOT_PROMPT="Research Azure App Service on MS Learn and create a structured PPTX overview for a customer presentation."
+node src/copilot-cli-runner.mjs
+```
+
+This CLI runner does not require `COPILOT_GITHUB_TOKEN`. It wraps the signed-in Copilot CLI and stores per-run logs under `output/documents/`.
+
 **Examples:**
 
 ```bash
@@ -188,7 +198,7 @@ Two PATs are necessary because `Copilot Requests` permission is only available o
 | **SVG as intermediate format** | AI excels at markup generation. SVG is a standard text format Copilot handles natively. |
 | **Mermaid as logical source for architecture slides** | For Azure architecture pages, Mermaid can describe nodes, edges, and boundaries before the final slide SVG is composed. |
 | **Native PPTX objects (not images)** | `svg2pptx.py` converts to `add_shape()` / `add_textbox()` / `text_frame`. Fully editable & searchable in PowerPoint. |
-| **Local Azure icon cache** | Azure icons are stored under `assets/icons/azure/` for stable, repeatable runs rather than downloading them every time. |
+| **Local Azure icon cache** | Azure SVG masters are kept under `assets/icons/azure/svg/`, and PPT-friendly PNG files are stored under `assets/icons/azure/png/` for stable, repeatable runs. |
 | **Separation of AI and conversion** | AI focuses on content (SVG). Conversion is deterministic Python — zero hallucination risk in the conversion step. |
 | **CLI → SDK migration** | Programmatic control: retry, timeout, permission management, structured error handling. |
 
@@ -204,6 +214,18 @@ Two PATs are necessary because `Copilot Requests` permission is only available o
 | `COPILOT_MAX_RETRIES` | `2` | Max attempts (1 = no retry) |
 | `COPILOT_RETRY_DELAY` | `10` | Seconds between retries |
 | `COPILOT_TIMEOUT_MS` | `600000` | Timeout in ms (default: 10 min) |
+| `COPILOT_LOG_ENABLED` | `true` | 実行ログを出力するか |
+| `COPILOT_LOG_DIR` | 自動生成 | ログ出力先フォルダ |
+
+### Run Logs
+
+SDK Runner は実行ごとにログを保存できます。既定では、JST のタイムスタンプ付きフォルダを output 配下に作成し、次を出力します。
+
+- 実行サマリー
+- 元プロンプト
+- 応答プレビュー
+- 標準エラー出力
+- 試行ごとの成功・失敗状態
 
 ---
 
@@ -254,7 +276,9 @@ The web app (`webapp/`) provides prompt input, job tracking, and PPTX browsing/d
 │   └── instructions/                # File-pattern-specific rules
 ├── assets/
 │   └── icons/
-│       └── azure/                   # Local cache for Azure architecture icons
+│       └── azure/
+│           ├── svg/                 # Azure SVG masters
+│           └── png/                 # PNG cache for PPT generation
 ├── src/
 │   ├── copilot-sdk-runner.mjs       # SDK-based Copilot runner (with retry)
 │   ├── esm-loader.mjs              # Custom ESM resolve hook (vscode-jsonrpc compat)

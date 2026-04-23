@@ -70,9 +70,10 @@ Azure のシステム構成図を作る場合は、次の順序で進める:
    - エッジ: 通信・依存関係
    - subgraph: VNet、Subnet、Subscription、Resource Group などの境界
 2. Mermaid をそのまま最終成果物にせず、**PowerPoint で修正しやすい SVG** に再構成する
-3. アイコンは `assets/icons/azure/` の**ローカルキャッシュ**を優先して参照する
+3. アイコンは `assets/icons/azure/png/` の**ローカルキャッシュ**を優先して参照する
 4. 実行時に都度ネットワークからダウンロードしない
-5. ノード本体は単純な `rect` / `text` / `line` を基本にし、アイコンだけを `image` 要素で差し込む
+5. SVG マスターは `assets/icons/azure/svg/` に保持し、必要なら事前に PNG 化して使う
+6. ノード本体は単純な `rect` / `text` / `line` を基本にし、アイコンだけを `image` 要素で差し込む
 
 #### Azure アイコン利用ルール
 

@@ -135,31 +135,60 @@ Azure [サービス名] を 3 枚の SVG スライドで作成してください
 - Azure 公式 PNG アイコンを使う
 - slide01.svg から slide03.svg を出力
 
-【重要】すべての SVG 要素に役割属性を付けてください（PowerPoint template 連携で正確に表示されます）:
+【極めて重要】必須：すべてのSVG text 要素に役割属性を付けてください。
+1つのテキスト要素も漏らさないでください。PowerPoint での正確な表示に必須です。
 
-★ 必須: 各スライドのすべての text 要素に以下のいずれかを付与：
-- data-ppt-role="title" — スライドの主タイトル（スライド1枚に1つのみ）
-- data-ppt-role="subtitle" — 副タイトル、説明行（複数可）
-- data-ppt-role="body" — 箇条書き、リスト、カード内容、テーブル内容など本文テキスト（複数可）
+❌ 禁止: <text>テキスト</text> （role なし）
+✅ 必須: <text data-ppt-role="body">テキスト</text> （role あり）
 
-★ 必須: すべての image / circle / rect / line （図形要素）に：
-- data-ppt-role="visual" — 装飾、アイコン、ボックス枠など
+【全テキスト要素への role 付与：以下から選択】
+1. data-ppt-role="title" — スライド全体のタイトル（スライド1枚に最大1つ）
+   例: <text data-ppt-role="title" ...>Azure Functions</text>
 
-★ 必須: SVG ルート要素に以下を指定：
-- data-ppt-slide-type="title-slide" （スライド1用）
-- data-ppt-slide-type="title-content" （スライド2, 3用）
+2. data-ppt-role="subtitle" — 副タイトル、ページタイトル（複数可）
+   例: <text data-ppt-role="subtitle" ...>主要機能</text>
 
-【例】
-<svg data-ppt-slide-type="title-slide" ...>
-  <circle data-ppt-role="visual" cx="650" cy="480" r="300" fill="#1A3A4A"/>
-  <text data-ppt-role="title" ...>Azure Functions</text>
-  <text data-ppt-role="subtitle" ...>説明文</text>
-</svg>
+3. data-ppt-role="body" — 本文テキスト全般（複数可）：
+   - 説明文
+   - 箇条書き（●記号を含む）
+   - カード内容
+   - テーブル行・セル内容
+   - リスト項目
+   - 補足・注釈
+   - URL
+   例: <text data-ppt-role="body" ...>● HTTP トリガー</text>
+   例: <text data-ppt-role="body" ...>https://portal.azure.com</text>
+   例: <text data-ppt-role="body" ...>料金は変動する可能性があります</text>
 
-【slide2, 3 の注意】
-- カード内のすべての text に data-ppt-role="body" を付与（テーブルヘッダー、リスト項目等）
-- 複数行の text 要素も個別に role を付与
-- 装飾矢印、線、四角形はすべて data-ppt-role="visual"
+【図形要素への role 付与】
+- すべての <image> / <circle> / <ellipse> / <rect> / <line> / <polygon> に data-ppt-role="visual"
+   例: <rect data-ppt-role="visual" x="24" y="72" width="290" height="145" fill="#FFFFFF"/>
+   例: <circle data-ppt-role="visual" cx="650" cy="480" r="300" fill="#1A3A4A"/>
+
+【SVG ルート要素への slide-type 指定：必須】
+<svg data-ppt-slide-type="title-slide"> — スライド1用
+<svg data-ppt-slide-type="title-content"> — スライド2, 3用
+
+【チェックリスト】
+以下を満たすまでスライド作成を終了しないでください：
+□ スライド1: title, subtitle, body, visual すべてのタイプに role がある
+□ スライド2: ヘッダーのテキスト、カード内のすべてのテキスト、矢印、ワークフローボックスに role がある
+□ スライド3: ユースケースカード内のテキスト、テーブルの全セル内容、参考リンク、補足に role がある
+□ すべての装飾要素（円、矢印、ボックス枠）に data-ppt-role="visual" がある
+□ 1つも role なしの text 要素が存在しない
+
+【反例】
+❌ 悪い例（slide02カード内）:
+  <rect .../>
+  <text x="40" y="130">主要機能</text>
+  <text x="40" y="160">● HTTP トリガー</text>
+
+✅ 良い例（全要素に role がある）:
+  <rect data-ppt-role="visual" .../>
+  <text data-ppt-role="subtitle" x="40" y="130">主要機能</text>
+  <text data-ppt-role="body" x="40" y="160">● HTTP トリガー</text>
+
+これを徹底してください。不完全な出力は結果として PowerPoint で正しく表示されません。
 ```
 
 ## 期待成果

@@ -32,7 +32,7 @@ from pptx import Presentation
 from pptx.util import Inches, Pt, Emu, Cm
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
-from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE, MSO_PLACEHOLDER
 from pptx.oxml.ns import qn
 
 # SVG namespace
@@ -219,6 +219,14 @@ def parse_gradient_ref(fill_str: str) -> str | None:
     return None
 
 
+def _parse_gradient_coord(value: str) -> float:
+    """Parse gradient coordinate value, handling both decimal (0.5) and percentage (50%) formats."""
+    value = value.strip()
+    if value.endswith("%"):
+        return float(value.rstrip("%")) / 100
+    return float(value)
+
+
 def parse_gradient_defs(root) -> dict:
     """SVG の <defs> から linearGradient / radialGradient 定義を解析する
 
@@ -283,9 +291,9 @@ def parse_gradient_defs(root) -> dict:
             }
 
         elif tag == "radialGradient":
-            cx = float(elem.get("cx", "0.5"))
-            cy = float(elem.get("cy", "0.5"))
-            r = float(elem.get("r", "0.5"))
+            cx = _parse_gradient_coord(elem.get("cx", "0.5"))
+            cy = _parse_gradient_coord(elem.get("cy", "0.5"))
+            r = _parse_gradient_coord(elem.get("r", "0.5"))
 
             gradients[grad_id] = {
                 "type": "radial",
@@ -705,13 +713,91 @@ def add_rect(slide, elem, inherited_opacity: float = 1.0, gradients: dict | None
 
 def add_text(slide, elem, href: str | None = None, offset_x: float = 0.0, offset_y: float = 0.0):
     """<text> → TextBox（改良版: CJK幅推定・ベースライン補正・マージン除去・ハイパーリンク対応）"""
-    x_val = float(get_attr(elem, "x", "0")) + offset_x
-    y_val = float(get_attr(elem, "y", "0")) + offset_y
-    text_anchor = get_attr(elem, "text-anchor", "start")
-
+    
+    # --- PowerPoint Placeholder 統合対応 ---
+    # SVG テキスト要素の data-ppt-role 属性を読み込む
+    ppt_role = elem.get("data-ppt-role", "").strip()
+    
+    # role から PowerPoint の placeholder タイプにマッピング
+    role_to_placeholder_type = {
+        "title": MSO_SHAPE_TYPE.PLACEHOLDER,      # Title placeholder
+        "subtitle": MSO_SHAPE_TYPE.PLACEHOLDER,   # Subtitle placeholder
+        "body": MSO_SHAPE_TYPE.PLACEHOLDER,       # Body placeholder
+        "footer": MSO_SHAPE_TYPE.PLACEHOLDER,     # Footer placeholder
+    }
+    
+    # role が "visual" の場合はスキップ（SVG 描画のまま）
+    if ppt_role == "visual":
+        return None
+    
     texts = collect_text_content(elem, href=href)
     if not texts:
         return None
+    
+    # --- role が指定されている場合、placeholder を探して流し込み ---
+    if ppt_role in role_to_placeholder_type:
+        # placeholder を role に基づいて探す
+        placeholder_shape = None
+        full_text = " ".join(t["text"] for t in texts)
+        
+        try:
+            # slide.placeholders から該当する placeholder を探す
+            for placeholder in slide.placeholders:
+                # role に応じた placeholder タイプをチェック
+                if ppt_role == "title" and placeholder.placeholder_format.type in (MSO_PLACEHOLDER.TITLE, 1):
+                    placeholder_shape = placeholder
+                    break
+                elif ppt_role == "subtitle" and placeholder.placeholder_format.type in (MSO_PLACEHOLDER.SUBTITLE, 2):
+                    placeholder_shape = placeholder
+                    break
+                elif ppt_role == "body" and placeholder.placeholder_format.type in (MSO_PLACEHOLDER.BODY, 7):
+                    placeholder_shape = placeholder
+                    break
+                elif ppt_role == "footer" and placeholder.placeholder_format.type in (MSO_PLACEHOLDER.FOOTER, 13):
+                    placeholder_shape = placeholder
+                    break
+            
+            # placeholder が見つかった場合、そこにテキストを流し込む
+            if placeholder_shape:
+                tf = placeholder_shape.text_frame
+                tf.clear()  # 既存テキストをクリア
+                
+                for i, text_info in enumerate(texts):
+                    if i == 0:
+                        p = tf.paragraphs[0]
+                    else:
+                        p = tf.add_paragraph()
+                    
+                    run = p.add_run()
+                    run.text = text_info["text"]
+                    
+                    # フォント設定
+                    if text_info.get("font_size"):
+                        run.font.size = parse_font_size(text_info["font_size"])
+                    if text_info.get("font_weight") == "bold":
+                        run.font.bold = True
+                    if text_info.get("fill"):
+                        color = parse_color(text_info["fill"])
+                        if color:
+                            run.font.color.rgb = color
+                    if text_info.get("font_family"):
+                        font_name = text_info["font_family"].split(",")[0].strip().strip("'\"")
+                        run.font.name = font_name
+                    
+                    # ハイパーリンク
+                    if text_info.get("href"):
+                        run.hyperlink.address = text_info["href"]
+                
+                return placeholder_shape
+        except Exception as e:
+            # placeholder 処理で例外が発生した場合は、通常の TextBox にフォールバック
+            print(f"  ℹ placeholder 流し込み失敗、TextBox に代替: {e}", file=sys.stderr)
+    
+    # --- デフォルト: TextBox を作成 ---
+
+    x_val = float(get_attr(elem, "x", "0")) + offset_x
+    y_val = float(get_attr(elem, "y", "0")) + offset_y
+    text_anchor = get_attr(elem, "text-anchor", "start")
 
     # フォントサイズ取得（px 単位）
     font_size_str = get_attr(elem, "font-size", "14")
@@ -1081,9 +1167,25 @@ def convert_svg_to_slide(prs: Presentation, svg_path: str):
     root = tree.getroot()
     base_dir = Path(svg_path).resolve().parent
 
-    # 空白レイアウトのスライドを追加
-    blank_layout = prs.slide_layouts[6]  # 通常 index 6 が空白
-    slide = prs.slides.add_slide(blank_layout)
+    # SVG ルート要素から data-ppt-slide-type を読み込む（PowerPoint layout 選択用）
+    slide_type = root.get("data-ppt-slide-type", "").strip()
+    
+    # layout インデックスを決定（template の構造に応じて選択）
+    layout_idx = 6  # デフォルト: 空白レイアウト
+    if slide_type == "title-slide":
+        # Title Slide layout（通常 index 0 または 1）
+        layout_idx = min(1, len(prs.slide_layouts) - 1)
+    elif slide_type == "title-content":
+        # Title and Content layout（通常 index 1）
+        layout_idx = min(1, len(prs.slide_layouts) - 1)
+    
+    # レイアウト選択（template がない場合も含めて安全に）
+    try:
+        selected_layout = prs.slide_layouts[layout_idx]
+    except IndexError:
+        selected_layout = prs.slide_layouts[6] if len(prs.slide_layouts) > 6 else prs.slide_layouts[0]
+    
+    slide = prs.slides.add_slide(selected_layout)
 
     # グラデーション定義を事前に解析
     gradients = parse_gradient_defs(root)

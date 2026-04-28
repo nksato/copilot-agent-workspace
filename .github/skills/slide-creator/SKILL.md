@@ -317,6 +317,42 @@ Copilot が SVG を生成するときのルール:
 </svg>
 ```
 
+#### メタデータ属性（PowerPoint テンプレート統合用）
+
+SVG 内の要素に以下の属性を付けることで、PowerPoint template の placeholder と連携させることができます：
+
+| 属性 | 値 | 意味 | 例 |
+|---|---|---|---|
+| `data-ppt-role` | `title` | PowerPoint スライドレイアウトの「タイトル」placeholder に流し込む | `<text data-ppt-role="title">...` |
+| `data-ppt-role` | `subtitle` | 「サブタイトル」placeholder | `<text data-ppt-role="subtitle">...` |
+| `data-ppt-role` | `body` | 「本文」placeholder（箇条書き） | `<text data-ppt-role="body">...` |
+| `data-ppt-role` | `footer` | 「フッター」placeholder | `<text data-ppt-role="footer">...` |
+| `data-ppt-role` | `visual` | SVG 描画のまま（図、装飾、アイコン等） | `<image data-ppt-role="visual">`, `<circle data-ppt-role="visual">` |
+| `data-ppt-slide-type` | `title-slide` | PowerPoint の「Title Slide」レイアウトを使う | SVG ルート要素に付与 |
+| `data-ppt-slide-type` | `title-content` | PowerPoint の「Title and Content」レイアウトを使う | SVG ルート要素に付与 |
+
+**使い方例:**
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" 
+     data-ppt-slide-type="title-slide"
+     width="960" height="540" viewBox="0 0 960 540">
+  <!-- 装飾（SVG として描く） -->
+  <circle data-ppt-role="visual" cx="650" cy="480" r="300" fill="#1A3A4A"/>
+  
+  <!-- テキスト（placeholder に流し込む） -->
+  <text data-ppt-role="title" x="60" y="180">タイトル</text>
+  <text data-ppt-role="subtitle" x="60" y="210">説明</text>
+  <text data-ppt-role="footer" x="60" y="520">参考URL</text>
+</svg>
+```
+
+**ルール:**
+- `data-ppt-role="title"`, `data-ppt-role="subtitle"`, `data-ppt-role="body"`, `data-ppt-role="footer"` を指定した要素は、PowerPoint template の placeholder に流し込まれる。
+- それ以外（または明示的に `data-ppt-role="visual"` を指定）した要素は、SVG として描画される。
+- `data-ppt-slide-type` は SVG ルート要素（`<svg>`）に付与し、使用するレイアウトを指定する。
+- template に指定した role が存在しない場合は、SVG のテキストがそのまま描画される（フォールバック）。
+
 #### デザイントークン（カラーパレット）
 
 ##### メインパレット（深海ネイビー × シアンアクセント）

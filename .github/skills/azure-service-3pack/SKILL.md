@@ -135,19 +135,31 @@ Azure [サービス名] を 3 枚の SVG スライドで作成してください
 - Azure 公式 PNG アイコンを使う
 - slide01.svg から slide03.svg を出力
 
-重要: SVG 要素に役割属性を付けてください（PowerPoint template 連携用）:
-- タイトル要素に data-ppt-role="title"
-- サブタイトルに data-ppt-role="subtitle"
-- 箇条書きに data-ppt-role="body"
-- 装飾円・アイコンには data-ppt-role="visual"
-- SVG ルート要素に data-ppt-slide-type="title-slide" または "title-content" を指定
+【重要】すべての SVG 要素に役割属性を付けてください（PowerPoint template 連携で正確に表示されます）:
 
-例:
-<svg data-ppt-slide-type="title-slide">
+★ 必須: 各スライドのすべての text 要素に以下のいずれかを付与：
+- data-ppt-role="title" — スライドの主タイトル（スライド1枚に1つのみ）
+- data-ppt-role="subtitle" — 副タイトル、説明行（複数可）
+- data-ppt-role="body" — 箇条書き、リスト、カード内容、テーブル内容など本文テキスト（複数可）
+
+★ 必須: すべての image / circle / rect / line （図形要素）に：
+- data-ppt-role="visual" — 装飾、アイコン、ボックス枠など
+
+★ 必須: SVG ルート要素に以下を指定：
+- data-ppt-slide-type="title-slide" （スライド1用）
+- data-ppt-slide-type="title-content" （スライド2, 3用）
+
+【例】
+<svg data-ppt-slide-type="title-slide" ...>
   <circle data-ppt-role="visual" cx="650" cy="480" r="300" fill="#1A3A4A"/>
-  <text data-ppt-role="title">タイトル</text>
-  <text data-ppt-role="subtitle">説明</text>
+  <text data-ppt-role="title" ...>Azure Functions</text>
+  <text data-ppt-role="subtitle" ...>説明文</text>
 </svg>
+
+【slide2, 3 の注意】
+- カード内のすべての text に data-ppt-role="body" を付与（テーブルヘッダー、リスト項目等）
+- 複数行の text 要素も個別に role を付与
+- 装飾矢印、線、四角形はすべて data-ppt-role="visual"
 ```
 
 ## 期待成果

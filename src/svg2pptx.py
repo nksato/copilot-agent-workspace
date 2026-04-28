@@ -1189,8 +1189,31 @@ def convert_svg_to_slide(prs: Presentation, svg_path: str):
     # グラデーション定義を事前に解析
     gradients = parse_gradient_defs(root)
 
+    # 事前スキャン: 各 role を持つ要素がいくつあるか数える（placeholder 流し込み制御用）
+    role_counts = {}
+    for elem in root:
+        tag = _strip_tag(elem.tag) if hasattr(elem, 'tag') else ''
+        if tag == "text":
+            role = elem.get("data-ppt-role", "").strip()
+            if role:
+                role_counts[role] = role_counts.get(role, 0) + 1
+    
+    # role ごとの処理済みカウント（複数個ある場合、最初のものだけ placeholder に流し込む）
+    role_processed_count = {}
+
     # SVG の子要素を順番に処理
     for elem in root:
+        tag = _strip_tag(elem.tag) if hasattr(elem, 'tag') else ''
+        if tag == "text":
+            role = elem.get("data-ppt-role", "").strip()
+            if role and role in role_counts and role_counts[role] > 1:
+                # 同じ role が複数個ある場合、最初のものだけ placeholder 処理
+                current_count = role_processed_count.get(role, 0) + 1
+                role_processed_count[role] = current_count
+                if current_count > 1:
+                    # 2番目以降は role 属性を削除して、TextBox として処理
+                    elem.set("data-ppt-role", "")
+        
         process_element(slide, elem, gradients=gradients, base_dir=base_dir)
 
     return slide

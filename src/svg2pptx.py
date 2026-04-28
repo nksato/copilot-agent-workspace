@@ -32,7 +32,7 @@ from pptx import Presentation
 from pptx.util import Inches, Pt, Emu, Cm
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
-from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE, MSO_PLACEHOLDER
+from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE, PP_PLACEHOLDER
 from pptx.oxml.ns import qn
 
 # SVG namespace
@@ -718,13 +718,8 @@ def add_text(slide, elem, href: str | None = None, offset_x: float = 0.0, offset
     # SVG テキスト要素の data-ppt-role 属性を読み込む
     ppt_role = elem.get("data-ppt-role", "").strip()
     
-    # role から PowerPoint の placeholder タイプにマッピング
-    role_to_placeholder_type = {
-        "title": MSO_SHAPE_TYPE.PLACEHOLDER,      # Title placeholder
-        "subtitle": MSO_SHAPE_TYPE.PLACEHOLDER,   # Subtitle placeholder
-        "body": MSO_SHAPE_TYPE.PLACEHOLDER,       # Body placeholder
-        "footer": MSO_SHAPE_TYPE.PLACEHOLDER,     # Footer placeholder
-    }
+    # text-anchor 取得（両方のモード（placeholder / TextBox）で必要）
+    text_anchor = get_attr(elem, "text-anchor", "start")
     
     # role が "visual" の場合はスキップ（SVG 描画のまま）
     if ppt_role == "visual":
@@ -735,25 +730,24 @@ def add_text(slide, elem, href: str | None = None, offset_x: float = 0.0, offset
         return None
     
     # --- role が指定されている場合、placeholder を探して流し込み ---
-    if ppt_role in role_to_placeholder_type:
+    if ppt_role in ("title", "subtitle", "body", "footer"):
         # placeholder を role に基づいて探す
         placeholder_shape = None
-        full_text = " ".join(t["text"] for t in texts)
         
         try:
             # slide.placeholders から該当する placeholder を探す
             for placeholder in slide.placeholders:
                 # role に応じた placeholder タイプをチェック
-                if ppt_role == "title" and placeholder.placeholder_format.type in (MSO_PLACEHOLDER.TITLE, 1):
+                if ppt_role == "title" and placeholder.placeholder_format.type in (PP_PLACEHOLDER.TITLE, 1):
                     placeholder_shape = placeholder
                     break
-                elif ppt_role == "subtitle" and placeholder.placeholder_format.type in (MSO_PLACEHOLDER.SUBTITLE, 2):
+                elif ppt_role == "subtitle" and placeholder.placeholder_format.type in (PP_PLACEHOLDER.SUBTITLE, 2):
                     placeholder_shape = placeholder
                     break
-                elif ppt_role == "body" and placeholder.placeholder_format.type in (MSO_PLACEHOLDER.BODY, 7):
+                elif ppt_role == "body" and placeholder.placeholder_format.type in (PP_PLACEHOLDER.BODY, 7):
                     placeholder_shape = placeholder
                     break
-                elif ppt_role == "footer" and placeholder.placeholder_format.type in (MSO_PLACEHOLDER.FOOTER, 13):
+                elif ppt_role == "footer" and placeholder.placeholder_format.type in (PP_PLACEHOLDER.FOOTER, 13):
                     placeholder_shape = placeholder
                     break
             
@@ -761,12 +755,18 @@ def add_text(slide, elem, href: str | None = None, offset_x: float = 0.0, offset
             if placeholder_shape:
                 tf = placeholder_shape.text_frame
                 tf.clear()  # 既存テキストをクリア
+                tf.word_wrap = True  # 複数行対応
                 
                 for i, text_info in enumerate(texts):
                     if i == 0:
                         p = tf.paragraphs[0]
                     else:
                         p = tf.add_paragraph()
+                    
+                    # 段落フォーマット（複数行テキストが正しく表示されるように）
+                    p.space_before = Pt(0)
+                    p.space_after = Pt(0)  # 段落後のスペース（行間は line_spacing で制御）
+                    p.alignment = get_text_anchor(text_anchor)
                     
                     run = p.add_run()
                     run.text = text_info["text"]
@@ -797,7 +797,6 @@ def add_text(slide, elem, href: str | None = None, offset_x: float = 0.0, offset
 
     x_val = float(get_attr(elem, "x", "0")) + offset_x
     y_val = float(get_attr(elem, "y", "0")) + offset_y
-    text_anchor = get_attr(elem, "text-anchor", "start")
 
     # フォントサイズ取得（px 単位）
     font_size_str = get_attr(elem, "font-size", "14")

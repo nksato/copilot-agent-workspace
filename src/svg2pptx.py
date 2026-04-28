@@ -714,84 +714,19 @@ def add_rect(slide, elem, inherited_opacity: float = 1.0, gradients: dict | None
 def add_text(slide, elem, href: str | None = None, offset_x: float = 0.0, offset_y: float = 0.0):
     """<text> → TextBox（改良版: CJK幅推定・ベースライン補正・マージン除去・ハイパーリンク対応）"""
     
-    # --- PowerPoint Placeholder 統合対応 ---
     # SVG テキスト要素の data-ppt-role 属性を読み込む
     ppt_role = elem.get("data-ppt-role", "").strip()
     
-    # text-anchor 取得（両方のモード（placeholder / TextBox）で必要）
+    # text-anchor 取得
     text_anchor = get_attr(elem, "text-anchor", "start")
     
-    # role が "visual" の場合はスキップ（SVG 描画のまま）
+    # role が "visual" の場合はスキップ
     if ppt_role == "visual":
         return None
     
     texts = collect_text_content(elem, href=href)
     if not texts:
         return None
-    
-    # --- role が指定されている場合、placeholder を探して流し込み ---
-    if ppt_role in ("title", "subtitle", "body", "footer"):
-        # placeholder を role に基づいて探す
-        placeholder_shape = None
-        
-        try:
-            # slide.placeholders から該当する placeholder を探す
-            for placeholder in slide.placeholders:
-                # role に応じた placeholder タイプをチェック
-                if ppt_role == "title" and placeholder.placeholder_format.type in (PP_PLACEHOLDER.TITLE, 1):
-                    placeholder_shape = placeholder
-                    break
-                elif ppt_role == "subtitle" and placeholder.placeholder_format.type in (PP_PLACEHOLDER.SUBTITLE, 2):
-                    placeholder_shape = placeholder
-                    break
-                elif ppt_role == "body" and placeholder.placeholder_format.type in (PP_PLACEHOLDER.BODY, 7):
-                    placeholder_shape = placeholder
-                    break
-                elif ppt_role == "footer" and placeholder.placeholder_format.type in (PP_PLACEHOLDER.FOOTER, 13):
-                    placeholder_shape = placeholder
-                    break
-            
-            # placeholder が見つかった場合、そこにテキストを流し込む
-            if placeholder_shape:
-                tf = placeholder_shape.text_frame
-                tf.clear()  # 既存テキストをクリア
-                tf.word_wrap = True  # 複数行対応
-                
-                for i, text_info in enumerate(texts):
-                    if i == 0:
-                        p = tf.paragraphs[0]
-                    else:
-                        p = tf.add_paragraph()
-                    
-                    # 段落フォーマット（複数行テキストが正しく表示されるように）
-                    p.space_before = Pt(0)
-                    p.space_after = Pt(0)  # 段落後のスペース（行間は line_spacing で制御）
-                    p.alignment = get_text_anchor(text_anchor)
-                    
-                    run = p.add_run()
-                    run.text = text_info["text"]
-                    
-                    # フォント設定
-                    if text_info.get("font_size"):
-                        run.font.size = parse_font_size(text_info["font_size"])
-                    if text_info.get("font_weight") == "bold":
-                        run.font.bold = True
-                    if text_info.get("fill"):
-                        color = parse_color(text_info["fill"])
-                        if color:
-                            run.font.color.rgb = color
-                    if text_info.get("font_family"):
-                        font_name = text_info["font_family"].split(",")[0].strip().strip("'\"")
-                        run.font.name = font_name
-                    
-                    # ハイパーリンク
-                    if text_info.get("href"):
-                        run.hyperlink.address = text_info["href"]
-                
-                return placeholder_shape
-        except Exception as e:
-            # placeholder 処理で例外が発生した場合は、通常の TextBox にフォールバック
-            print(f"  ℹ placeholder 流し込み失敗、TextBox に代替: {e}", file=sys.stderr)
     
     # --- デフォルト: TextBox を作成 ---
 
@@ -1201,7 +1136,10 @@ def convert_svg_to_slide(prs: Presentation, svg_path: str):
     # role ごとの処理済みカウント（複数個ある場合、最初のものだけ placeholder に流し込む）
     role_processed_count = {}
 
-    # SVG の子要素を順番に処理
+    # テキスト要素と非テキスト要素を分離
+    text_elements = []
+    non_text_elements = []
+    
     for elem in root:
         tag = _strip_tag(elem.tag) if hasattr(elem, 'tag') else ''
         if tag == "text":
@@ -1213,7 +1151,16 @@ def convert_svg_to_slide(prs: Presentation, svg_path: str):
                 if current_count > 1:
                     # 2番目以降は role 属性を削除して、TextBox として処理
                     elem.set("data-ppt-role", "")
-        
+            text_elements.append(elem)
+        else:
+            non_text_elements.append(elem)
+
+    # 【重要】非テキスト要素を先に処理（背景、装飾）
+    for elem in non_text_elements:
+        process_element(slide, elem, gradients=gradients, base_dir=base_dir)
+    
+    # 【重要】テキスト要素を最後に処理（z-order を最前面に保つ）
+    for elem in text_elements:
         process_element(slide, elem, gradients=gradients, base_dir=base_dir)
 
     return slide
